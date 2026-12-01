@@ -94,6 +94,15 @@ change, see `git log`.
 - Brought the README, `AGENTS.md`, `ARCHITECTURE.md` and code comments back in
   line with the code.
 
+## Dec 2026 — Python package
+
+- Added `python/`, a small package for driving the engine from Jupyter:
+  `load()` a datafile, `run()` commands, read energy, area and counts, get
+  the mesh as NumPy arrays and plot it inline with plotly. It runs the app's
+  own `se-worker` in a subprocess, so an engine crash ends the session, not
+  the kernel; interrupting the kernel stops an evolution and keeps the
+  surface. An example notebook evolves the cube and the Weaire–Phelan foam.
+
 ## Nov 2026 — Fixing the audit's bugs, test first
 
 - Fixed the four high-severity bugs: ⌘S with no edits no longer reloads and

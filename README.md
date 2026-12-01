@@ -92,7 +92,10 @@ ctest --test-dir cmake-build-release --output-on-failure   # C API suite, 98 che
 (cd src-tauri/worker && cargo test)                        # FFI guard + smoke + fixtures, 18 tests
 (cd src-tauri && cargo test)                               # rpc.rs unit + integration tests, 33 tests
 (cd ui && bun run lint && bunx tsc --noEmit && bun run test)  # lint, types, 78 tests
+pytest python                                              # Python package, 10 tests (pip install -e 'python[test]' first)
 ```
+
+To drive the engine from Python or Jupyter, see [`python/README.md`](python/README.md).
 
 Without `SE_LIB_PATH`, the worker and app integration tests print "skipping" and still count as passed locally. In CI (`CI` set) they fail instead, so a misconfigured run can't pass silently.
 

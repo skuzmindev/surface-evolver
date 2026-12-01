@@ -36,6 +36,9 @@ fe/*.tmp
 
 # ── Tool / editor caches ─────────────────────────────────────────────────────
 .cache/
+__pycache__/
+.pytest_cache/
+.venv/
 
 # ── Claude Code ──────────────────────────────────────────────────────────────
 # CLAUDE.md is project documentation and belongs in the repo; everything else

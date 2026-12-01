@@ -116,6 +116,15 @@ jobs:
           SE_WORKER_PATH: ${{ github.workspace }}/src-tauri/worker/target/release/se-worker
         run: cargo test --locked
 
+      - name: Python package tests (drive the release worker from Python)
+        env:
+          SE_LIB_PATH: ${{ github.workspace }}/build/libse.so
+          SE_WORKER_PATH: ${{ github.workspace }}/src-tauri/worker/target/release/se-worker
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet './python[test]'
+          .venv/bin/pytest python
+
   # ── Frontend lint, type-check, unit tests, production build ──────────────────
   frontend-tests:
     name: Frontend tests

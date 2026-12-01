@@ -75,6 +75,11 @@ export SE_LIB_PATH=$PWD/cmake-build-release/libse.dylib
 # file by Tauri's own mockIPC (ui/src/test/ipc.ts), so tests assert what
 # crosses the IPC boundary. All of it runs in CI.
 (cd ui && bun run lint && bunx tsc --noEmit && bun run test)        # 78 tests
+
+# Python package (python/): drives the release worker over the same JSON
+# protocol. Needs `pip install -e 'python[test]'`; skips without a built worker
+# unless CI is set.
+pytest python                                                       # 10 tests
 ```
 
 Locally, a skipped integration test prints `SE_LIB_PATH unset — skipping …` and
@@ -361,6 +366,7 @@ surface-evolver/
 │   ├── store/useStore.ts       # Zustand — single source of truth (+ useStore.test.ts)
 │   ├── api/                    # client.ts (rpc wrapper) + per-resource modules (+ *.test.ts)
 │   └── hooks/                  # useMesh, useMenuAction, useThemeColors
+├── python/                     # surface_evolver: Jupyter client over se-worker (own README, pytest suite)
 ├── fe/                         # 20 bundled .fe datafiles + OCTA.WLF
 ├── tests/c/test_se_api.c       # CTest suite for the C facade
 ├── scripts/                    # build-native, tauri-before, make-icons, wd (Bun)

@@ -1,0 +1,22 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "surface-evolver"
+version = "0.1.0"
+description = "Drive the Surface Evolver engine from Python and Jupyter, through the app's se-worker sidecar"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["numpy"]
+classifiers = [
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+]
+
+[project.optional-dependencies]
+plot = ["plotly"]
+test = ["pytest", "plotly"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
