@@ -7,7 +7,6 @@
 
 #include "se_api_internal.h"
 #include <stdlib.h>
-#include <string.h>
 
 /* ── scalar state accessors ───────────────────────────────────────────── */
 /* Unguarded reads of the `web` global — no se_initialized check, so these
@@ -30,22 +29,17 @@ int se_get_body_count(void)   { return web.bodycount;               }
 int se_get_vertices(double *out, int max_count)
 {
     vertex_id v_id;
-    int sdim = web.sdim;
-    int n    = 0;
+    int n = 0;
 
     if (!se_initialized || !out || max_count <= 0)
         return -1;
 
-    /* Always emit exactly 3 components per vertex so the stride-3 caller is
-       correct for any space dimension: pad z=0 for sdim<3 (2-D models render
-       flat), keep the first 3 coords for sdim>3 (e.g. simplex sdim=4). */
+    /* Always 3 components per vertex (coord3), so the stride-3 caller is right
+       for any space dimension: 2-D models render flat, simplex sdim=4 keeps 3. */
     FOR_ALL_VERTICES(v_id) {
-        REAL *x = get_coord(v_id);
-        int j;
         if (n >= max_count)
             break;
-        for (j = 0; j < 3; j++)
-            out[n * 3 + j] = (j < sdim) ? (double)x[j] : 0.0;
+        coord3(get_coord(v_id), out + n * 3);
         n++;
     }
     return n;
@@ -71,6 +65,20 @@ int se_get_vertex_ids(int *ids, int max_count)
     return n;
 }
 
+/* Vertex ordinal → row in the se_get_vertices buffer, from the same
+ * FOR_ALL_VERTICES walk, so the two agree. Caller frees; NULL on allocation
+ * failure. */
+static int *vertex_rows(void)
+{
+    vertex_id v_id;
+    int pos = 0;
+    int *rows = (int *)calloc((size_t)web.skel[VERTEX].max_ord + 1, sizeof(int));
+    if (rows) {
+        FOR_ALL_VERTICES(v_id) rows[ordinal(v_id)] = pos++;
+    }
+    return rows;
+}
+
 /* ── se_get_facets ────────────────────────────────────────────────────── */
 /*
  * Triangle vertex indices, as positions into the se_get_vertices() buffer.
@@ -85,11 +93,8 @@ int se_get_vertex_ids(int *ids, int max_count)
 int se_get_facets(int *out, int max_count)
 {
     facet_id f_id;
-    vertex_id v_id;
     int n = 0;
-    int max_ord = 0;
-    int *ord_to_pos = NULL;
-    int pos;
+    int *ord_to_pos;
 
     if (!se_initialized || !out || max_count <= 0)
         return -1;
@@ -98,19 +103,8 @@ int se_get_facets(int *out, int max_count)
     if (web.representation != SOAPFILM)
         return 0;
 
-    /* Build ordinal→position map so indices match se_get_vertices() order.
-     * Ordinals can have gaps after vertex deletions. */
-    FOR_ALL_VERTICES(v_id) {
-        int ord = ordinal(v_id);
-        if (ord > max_ord) max_ord = ord;
-    }
-    ord_to_pos = (int *)calloc(max_ord + 1, sizeof(int));
-    if (!ord_to_pos)
+    if (!(ord_to_pos = vertex_rows()))
         return -1;
-    pos = 0;
-    FOR_ALL_VERTICES(v_id) {
-        ord_to_pos[ordinal(v_id)] = pos++;
-    }
 
     FOR_ALL_FACETS(f_id) {
         facetedge_id fe;
@@ -119,13 +113,10 @@ int se_get_facets(int *out, int max_count)
 
         if (n >= max_count)
             break;
-        if (inverted(f_id))
+        if (!facet_row(f_id))
             continue;
 
         fe = get_facet_fe(f_id);
-        if (!valid_id(fe))
-            continue;
-
         for (k = 0; k < 3; k++) {
             int ord = ordinal(get_fe_tailv(fe));
             verts[k] = ord_to_pos[ord];  /* sequential position in vertex buf */
@@ -149,35 +140,22 @@ int se_get_facets(int *out, int max_count)
  */
 int se_get_edges(int *out, int max_count)
 {
-    edge_id   e_id;
-    vertex_id v_id;
-    int n = 0, max_ord = 0, pos;
-    int *ord_to_pos = NULL;
+    edge_id e_id;
+    int n = 0;
+    int *ord_to_pos;
 
     if (!se_initialized || !out || max_count <= 0)
         return -1;
-
-    FOR_ALL_VERTICES(v_id) {
-        int ord = ordinal(v_id);
-        if (ord > max_ord) max_ord = ord;
-    }
-    ord_to_pos = (int *)calloc((size_t)(max_ord + 1), sizeof(int));
-    if (!ord_to_pos)
+    if (!(ord_to_pos = vertex_rows()))
         return -1;
-    pos = 0;
-    FOR_ALL_VERTICES(v_id)
-        ord_to_pos[ordinal(v_id)] = pos++;
 
     FOR_ALL_EDGES(e_id) {
-        vertex_id tv, hv;
         if (n >= max_count)
             break;
-        tv = get_edge_tailv(e_id);
-        hv = get_edge_headv(e_id);
-        if (!valid_id(tv) || !valid_id(hv))
+        if (!edge_row(e_id))
             continue;
-        out[n * 2 + 0] = ord_to_pos[ordinal(tv)];
-        out[n * 2 + 1] = ord_to_pos[ordinal(hv)];
+        out[n * 2 + 0] = ord_to_pos[ordinal(get_edge_tailv(e_id))];
+        out[n * 2 + 1] = ord_to_pos[ordinal(get_edge_headv(e_id))];
         n++;
     }
     free(ord_to_pos);
@@ -199,10 +177,7 @@ int se_get_facet_colors(int *front, int *back, int max_count)
     if (web.representation != SOAPFILM)
         return 0;
     FOR_ALL_FACETS(f_id) {
-        facetedge_id fe;
-        if (inverted(f_id)) continue;
-        fe = get_facet_fe(f_id);
-        if (!valid_id(fe)) continue;
+        if (!facet_row(f_id)) continue;
         if (n >= max_count) break;
         if (front) front[n] = get_facet_frontcolor(f_id);
         if (back)  back[n]  = get_facet_backcolor(f_id);
@@ -222,7 +197,7 @@ int se_get_edge_colors(int *out, int max_count)
     if (!se_initialized || !out || max_count <= 0)
         return -1;
     FOR_ALL_EDGES(e_id) {
-        if (!valid_id(get_edge_tailv(e_id)) || !valid_id(get_edge_headv(e_id))) continue;
+        if (!edge_row(e_id)) continue;
         if (n >= max_count) break;
         out[n++] = get_edge_color(e_id);
     }
@@ -254,7 +229,7 @@ int se_get_edge_wraps(int *out, int max_count)
     if (!web.symmetry_flag)
         return 0;
     FOR_ALL_EDGES(e_id) {
-        if (!valid_id(get_edge_tailv(e_id)) || !valid_id(get_edge_headv(e_id))) continue;
+        if (!edge_row(e_id)) continue;
         if (n >= max_count) break;
         out[n++] = (int)get_edge_wrap(e_id);
     }
@@ -286,19 +261,16 @@ int se_get_facet_coords(double *out, int max_count)
     FOR_ALL_FACETS(f_id) {
         facetedge_id fe;
         WRAPTYPE wrap = 0;   /* identity: no period crossed yet */
-        int k, j;
+        int k;
         if (n >= max_count)
             break;
-        if (inverted(f_id))
+        if (!facet_row(f_id))
             continue;
         fe = get_facet_fe(f_id);
-        if (!valid_id(fe))
-            continue;
         for (k = 0; k < 3; k++) {
             REAL y[MAXCOORD];
             (*sym_wrap)(get_coord(get_fe_tailv(fe)), y, wrap);
-            for (j = 0; j < 3; j++)
-                out[n * 9 + k * 3 + j] = j < SDIM ? (double)y[j] : 0.0;
+            coord3(y, out + n * 9 + k * 3);
             wrap = (*sym_compose)(wrap, get_fe_wrap(fe));
             fe = get_next_edge(fe);
         }

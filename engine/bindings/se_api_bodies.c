@@ -45,14 +45,15 @@ int se_get_body_volumes(double *volumes, double *pressures, int max_count)
 static WRAPTYPE *body_vertex_wraps(const int *vo, const WRAPTYPE *ew, int nf)
 {
     size_t nv = (size_t)web.skel[VERTEX].max_ord + 1;
-    int i, k, v, head = 0, tail = 0;
+    int i, k, v, head = 0, tail = 0, ok;
     WRAPTYPE *wrap = (WRAPTYPE *)calloc(nv, sizeof(WRAPTYPE));
     char *placed   = (char *)calloc(nv, 1);
     int *first     = (int *)calloc(nv + 1, sizeof(int));
     int *inc       = (int *)malloc(((size_t)nf * 3 + 1) * sizeof(int));
     int *queue     = (int *)malloc(nv * sizeof(int));
 
-    if (wrap && placed && first && inc && queue) {
+    ok = wrap && placed && first && inc && queue;
+    if (ok) {
         /* inc[first[v] .. first[v+1]-1]: the corners (3i+k) at vertex v */
         for (i = 0; i < nf * 3; i++) first[vo[i] + 1]++;
         for (v = 0; v < (int)nv; v++) first[v + 1] += first[v];
@@ -74,17 +75,12 @@ static WRAPTYPE *body_vertex_wraps(const int *vo, const WRAPTYPE *ew, int nf)
                 }
             }
         }
-        for (i = 0; i < nf * 3 && wrap; i++) {
+        for (i = 0; i < nf * 3 && ok; i++) {
             int to = i - i % 3 + (i % 3 + 1) % 3;
-            if (!placed[vo[i]] || wrap[vo[to]] != (*sym_compose)(wrap[vo[i]], ew[i])) {
-                free(wrap);
-                wrap = NULL;
-            }
+            ok = placed[vo[i]] && wrap[vo[to]] == (*sym_compose)(wrap[vo[i]], ew[i]);
         }
-    } else {
-        free(wrap);
-        wrap = NULL;
     }
+    if (!ok) { free(wrap); wrap = NULL; }
     free(placed); free(first); free(inc); free(queue);
     return wrap;
 }
@@ -116,8 +112,8 @@ int se_get_body_cm(int body_idx, double *out_xyz)
     facet_id f_id;
     vertex_id *vid;
     WRAPTYPE *ew;
-    double *sgn;
-    int *vo, n = 0, nf = 0, nf_all, i, k;
+    double *sgn, bv;
+    int *vo, n = 0, nf = 0, nf_all, i, k, ret = -1;
     double V = 0.0, M[3] = {0, 0, 0};
     WRAPTYPE *wrap = NULL;
 
@@ -139,13 +135,13 @@ int se_get_body_cm(int body_idx, double *out_xyz)
     vo  = (int *)malloc(((size_t)nf_all * 3 + 1) * sizeof(int));
     ew  = (WRAPTYPE *)malloc(((size_t)nf_all * 3 + 1) * sizeof(WRAPTYPE));
     sgn = (double *)malloc(((size_t)nf_all + 1) * sizeof(double));
-    if (!vid || !vo || !ew || !sgn) { free(vid); free(vo); free(ew); free(sgn); return -1; }
+    if (!vid || !vo || !ew || !sgn)
+        goto done;
     FOR_ALL_FACETS(f_id) {
         facetedge_id fe;
         int front, back;
-        if (inverted(f_id)) continue;
+        if (!facet_row(f_id)) continue;
         fe = get_facet_fe(f_id);
-        if (!valid_id(fe)) continue;
         front = equal_id(get_facet_body(f_id), target);
         back  = equal_id(get_facet_body(inverse_id(f_id)), target);
         if (!front && !back) continue;
@@ -153,8 +149,7 @@ int se_get_body_cm(int body_idx, double *out_xyz)
             /* The cell touches its own periodic copy: its surface holds this
              * facet twice, in two copies, so one shift per vertex can't place
              * it and there is no single centre to report. */
-            free(vid); free(vo); free(ew); free(sgn);
-            return -1;
+            goto done;
         }
         if (nf == nf_all) break;   /* count out of step: don't overrun */
         for (k = 0; k < 3; k++, fe = get_next_edge(fe)) {
@@ -167,45 +162,35 @@ int se_get_body_cm(int body_idx, double *out_xyz)
     /* Raw coordinates of a cell that crosses the period boundary come from
      * opposite sides of the domain, and their average lands mid-cell. Walked
      * even when no edge wraps: a body in pieces can store each in another copy. */
-    if (web.symmetry_flag && !(wrap = body_vertex_wraps(vo, ew, nf))) {
-        free(vid); free(vo); free(ew); free(sgn);
-        return -1;
-    }
+    if (web.symmetry_flag && !(wrap = body_vertex_wraps(vo, ew, nf)))
+        goto done;
 
     for (i = 0; i < nf; i++) {
         REAL p[3][MAXCOORD];
-        double a[3], b[3], c[3], cross[3], v;
+        double v;
 
         for (k = 0; k < 3; k++) {
             vertex_id tv = vid[i * 3 + k];
             if (wrap) (*sym_wrap)(get_coord(tv), p[k], wrap[vo[i * 3 + k]]);
             else memcpy(p[k], get_coord(tv), sizeof(REAL) * 3);
         }
-        for (k = 0; k < 3; k++) { a[k] = (double)p[0][k]; b[k] = (double)p[1][k]; c[k] = (double)p[2][k]; }
-
-        cross[0] = b[1]*c[2] - b[2]*c[1];
-        cross[1] = b[2]*c[0] - b[0]*c[2];
-        cross[2] = b[0]*c[1] - b[1]*c[0];
-        v = sgn[i] * (a[0]*cross[0] + a[1]*cross[1] + a[2]*cross[2]) / 6.0;
-
+        v = sgn[i] * (double)triple_prod(p[0], p[1], p[2]) / 6.0;
         V += v;
         for (k = 0; k < 3; k++)
-            M[k] += v * (a[k] + b[k] + c[k]) / 4.0;
+            M[k] += v * (double)(p[0][k] + p[1][k] + p[2][k]) / 4.0;
     }
 
-    free(vid); free(vo); free(ew); free(sgn);
-    free(wrap);
     if (fabs(V) < 1e-15)
-        return -1;
+        goto done;
     /* The facets must enclose the whole body. One closed partly by a constraint
      * wall (`content` integrals) or a volconst has volume they don't see, and
      * its centre can't be had from them. Curved-element facets miss the
      * engine's volume by up to ~37% even closed, so they skip the check.
      * shortcut: a curved body closed by a wall gets a wrong centre again;
      * detect volconst / content-integral constraints directly if that matters. */
-    if (web.modeltype == LINEAR &&
-        fabs(V - (double)get_body_volume(target)) > 1e-3 * fabs((double)get_body_volume(target)))
-        return -1;
+    bv = (double)get_body_volume(target);
+    if (web.modeltype == LINEAR && fabs(V - bv) > 1e-3 * fabs(bv))
+        goto done;
     for (k = 0; k < 3; k++)
         out_xyz[k] = M[k] / V;
     if (web.torus_flag) {
@@ -214,7 +199,6 @@ int se_get_body_cm(int body_idx, double *out_xyz)
          * convention), and sym_wrap applies the integer shifts. */
         REAL x[MAXCOORD], y[MAXCOORD];
         WRAPTYPE w = 0;
-        int i;
         for (k = 0; k < 3; k++) x[k] = out_xyz[k];
         for (i = SDIM - 1; i >= 0; i--) {
             w <<= TWRAPBITS;
@@ -223,5 +207,8 @@ int se_get_body_cm(int body_idx, double *out_xyz)
         (*sym_wrap)(x, y, w);
         for (k = 0; k < 3; k++) out_xyz[k] = (double)y[k];
     }
-    return 3;
+    ret = 3;
+done:
+    free(vid); free(vo); free(ew); free(sgn); free(wrap);
+    return ret;
 }

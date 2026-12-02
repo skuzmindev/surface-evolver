@@ -9,11 +9,8 @@
 #include <string.h>
 
 /* ── se_get_topo_counts ───────────────────────────────────────────────── */
-/* Cumulative topology-operation counters (they accumulate over the session;
- * diff before/after a command for per-command deltas).  Fixed order:
- *   0 equi  1 edge_refine  2 facet_refine  3 vertex_dissolve  4 edge_dissolve
- *   5 facet_dissolve  6 vertex_pop  7 edge_pop  8 edgeswap  9 fix  10 unfix
- * Returns number written (<= SE_TOPO_COUNT), or -1 on error. */
+/* Order, meaning (the last command's counts, not running totals) and return
+ * value: see se_api.h. TOPO_NAMES in the worker's handlers.rs mirrors the order. */
 int se_get_topo_counts(int *out, int max_count)
 {
     int vals[SE_TOPO_COUNT];
@@ -53,7 +50,7 @@ int se_get_vertex_info(int vpos, int *out_id, double *out_xyz, int *out_attr,
                        int *out_cons, int cons_max)
 {
     vertex_id v_id = NULLID;
-    int n = 0, sdim = web.sdim, j, found = 0;
+    int n = 0, j, found = 0;
     conmap_t *cm;
     int count, w;
 
@@ -67,7 +64,7 @@ int se_get_vertex_info(int vpos, int *out_id, double *out_xyz, int *out_attr,
         return -1;
 
     if (out_id)  *out_id  = ordinal(v_id) + 1;
-    if (out_xyz) { REAL *x = get_coord(v_id); for (j = 0; j < 3; j++) out_xyz[j] = (j < sdim) ? (double)x[j] : 0.0; }
+    if (out_xyz) coord3(get_coord(v_id), out_xyz);
     if (out_attr) *out_attr = (int)get_attr(v_id);
 
     cm    = get_v_constraint_map(v_id);
