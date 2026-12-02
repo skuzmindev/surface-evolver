@@ -8,7 +8,7 @@ const NAME_SIZE: i32 = 128;
 const MAX_CONS: i32 = 32;
 const TOPO_COUNT: i32 = 11;
 
-/// Must match SE_TOPO_COUNT / se_get_topo_counts ordering in se_api.c.
+/// Must match SE_TOPO_COUNT / se_get_topo_counts ordering in se_api_inspect.c.
 const TOPO_NAMES: [&str; 11] = [
     "equi", "edge_refine", "facet_refine", "vertex_dissolve", "edge_dissolve",
     "facet_dissolve", "vertex_pop", "edge_pop", "edgeswap", "fix", "unfix",

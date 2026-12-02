@@ -41,7 +41,7 @@ flowchart TB
     RPC["rpc.rs — API layer<br/>one Tauri command, 14 methods"]
     MGR["worker.rs::Manager — Tauri services<br/>process lifecycle, io/proc mutexes"]
     WRK["se-worker sidecar — src-tauri/worker/<br/>separate Cargo crate, 6 commands"]
-    FACADE["se_api.c facade — engine/bindings/<br/>29 exports, ours"]
+    FACADE["se_api*.c facade — engine/bindings/<br/>29 exports, ours"]
     ENGINE["engine/src/ — Surface Evolver upstream<br/>115 files, vendored, never reformatted"]
 
     UI -- "invoke('rpc', {method, params})" --> RPC
@@ -114,12 +114,12 @@ raw `unsafe extern "C"` function pointers resolved by `libloading`, checked
 against `se_api.h` by a dedicated bidirectional test (a mismatch is undefined
 behaviour, not a compile error).
 
-### C facade — `engine/bindings/se_api.{h,c}`
+### C facade — `engine/bindings/se_api.h` and `se_api*.c`
 
 29 exported functions, every one called by the worker; accessors nothing
 called were removed over 0.2.1 (see `CHANGELOG.md`). One return-value
 convention across all of them: `-1` bad arguments/failure, `0` not applicable to this surface,
-`>0` elements written. This is the only file that is allowed to know both
+`>0` elements written. These are the only files allowed to know both
 "how Surface Evolver represents a surface" and "what a byte buffer for an
 FFI caller looks like."
 

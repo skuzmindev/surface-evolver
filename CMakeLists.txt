@@ -146,6 +146,9 @@ add_library(se SHARED
     engine/src/painter.c
     engine/src/geomgraph.c
     engine/bindings/se_api.c
+    engine/bindings/se_api_mesh.c
+    engine/bindings/se_api_bodies.c
+    engine/bindings/se_api_inspect.c
 )
 target_include_directories(se PRIVATE engine/src engine/bindings)
 target_link_libraries(se PRIVATE m)

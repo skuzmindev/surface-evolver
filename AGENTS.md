@@ -148,7 +148,7 @@ se-worker  (src-tauri/worker/) ← separate Rust crate, 6 commands
        ↕ libloading dlopen
 libse-<os>-<arch>.dylib/.so    ← the C engine as a shared library
        ↕ direct calls
-engine/bindings/se_api.c     ← C API facade, 29 exports  ← OURS
+engine/bindings/se_api*.c    ← C API facade, 29 exports  ← OURS
        ↕ internal calls
 engine/src/                    ← Surface Evolver upstream, 115 files, flat ← VENDORED
 ```
@@ -347,7 +347,7 @@ are gitignored. Tailwind has no output file any more: Vite compiles
 surface-evolver/
 ├── engine/
 │   ├── src/                    # Surface Evolver upstream — VENDORED, never reformat
-│   └── bindings/               # se_api.h / se_api.c — the C facade (ours)
+│   └── bindings/               # se_api.h + se_api{,_mesh,_bodies,_inspect}.c — the C facade (ours)
 ├── src-tauri/                  # ALL Rust lives here
 │   ├── src/{main,lib,rpc,worker,menu}.rs   # lib.rs: library target so tests/ can link in
 │   ├── tests/{dispatch,manager}.rs         # app-layer integration tests, real worker+libse

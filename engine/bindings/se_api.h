@@ -192,7 +192,7 @@ int se_get_body_volumes(double *volumes, double *pressures, int max_count);
  * pieces (a cell holding a bubble) or wraps round into itself (a slab), whose
  * stored coordinates give no single copy to average, and for a body its facets
  * don't enclose (closed partly by a constraint wall or a volconst, as in
- * tankex.fe; linear models only, see se_api.c): neither has a centre
+ * tankex.fe; linear models only, see se_api_bodies.c): neither has a centre
  * computable from facets. */
 int se_get_body_cm(int body_idx, double *out_xyz);
 
