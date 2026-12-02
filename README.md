@@ -88,7 +88,7 @@ Run from the repository root, after `bun run dev` or `bun run build` has built t
 
 ```bash
 export SE_LIB_PATH=$PWD/cmake-build-release/libse.dylib    # .so on Linux
-ctest --test-dir cmake-build-release --output-on-failure   # C API suite, 124 checks
+ctest --test-dir cmake-build-release --output-on-failure   # C API suite, 132 checks
 (cd src-tauri/worker && cargo test)                        # FFI guard + smoke + fixtures, 21 tests
 (cd src-tauri && cargo test)                               # rpc.rs unit + integration tests, 39 tests
 (cd ui && bun run lint && bunx tsc --noEmit && bun run test)  # lint, types, 78 tests
@@ -116,7 +116,7 @@ The UI is TypeScript in a webview, the backend is Rust, the engine is C in a *di
 **Challenge — Owning the whole stack**
 Full-stack here spans four languages and a rendering pipeline, and the interesting bugs live *between* the layers — a race between session restore and a user-initiated load, a persistence call blocking the command path, a build script using a shell builtin that does not exist on Windows.
 
-**Solution** — Put a test on every seam, then reduce the number of seams. The C facade carries its own suite (124 checks), the FFI boundary has the signature guard described above, and the worker protocol is exercised by tests that drive the real binary over stdin the way the backend does. When I replaced the sidecar wholesale, I kept the old implementation building alongside the new one and diffed their parsed responses command by command instead of trusting the rewrite.
+**Solution** — Put a test on every seam, then reduce the number of seams. The C facade carries its own suite (132 checks), the FFI boundary has the signature guard described above, and the worker protocol is exercised by tests that drive the real binary over stdin the way the backend does. When I replaced the sidecar wholesale, I kept the old implementation building alongside the new one and diffed their parsed responses command by command instead of trusting the rewrite.
 
 The other half was refusing to grow. The C facade went from 49 exports to 28 (29 today, with the periodic-facet accessor) and the worker from 10 commands to 6, because anything already reachable through the engine's own command language did not need a second structured path to keep correct. Narrowing the models the app *claims* to support — rejecting the two it could never draw honestly — took the bundled library from 17 of 27 datafiles rendering to 20 of 20 loading and meshing. Less surface, fewer places for the layers to disagree.
 

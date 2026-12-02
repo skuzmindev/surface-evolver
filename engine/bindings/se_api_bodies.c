@@ -128,6 +128,11 @@ int se_get_body_cm(int body_idx, double *out_xyz)
     }
     if (!valid_id(target))
         return -1;
+    /* The facets must enclose the whole body. A volconst adds volume they
+     * don't see (catbody.fe); on a torus the engine sets it itself, to whole
+     * cell volumes, so it says nothing there. */
+    if (!web.torus_flag && get_body_volconst(target) != 0.0)
+        return -1;
     /* The body's facets, the side of each it lies on, and their corners and
      * edge wraps, in one scan. */
     nf_all = web.skel[FACET].count;
@@ -153,6 +158,10 @@ int se_get_body_cm(int body_idx, double *out_xyz)
         }
         if (nf == nf_all) break;   /* count out of step: don't overrun */
         for (k = 0; k < 3; k++, fe = get_next_edge(fe)) {
+            /* An edge on a wall with `content` integrals: the wall closes part
+             * of the body, with volume no facet carries (tankex.fe). */
+            if (get_eattr(get_fe_edge(fe)) & BDRY_CONTENT)
+                goto done;
             vid[nf * 3 + k] = get_fe_tailv(fe);
             vo[nf * 3 + k]  = ordinal(vid[nf * 3 + k]);
             ew[nf * 3 + k]  = web.symmetry_flag ? get_fe_wrap(fe) : 0;
@@ -182,12 +191,9 @@ int se_get_body_cm(int body_idx, double *out_xyz)
 
     if (fabs(V) < 1e-15)
         goto done;
-    /* The facets must enclose the whole body. One closed partly by a constraint
-     * wall (`content` integrals) or a volconst has volume they don't see, and
-     * its centre can't be had from them. Curved-element facets miss the
-     * engine's volume by up to ~37% even closed, so they skip the check.
-     * shortcut: a curved body closed by a wall gets a wrong centre again;
-     * detect volconst / content-integral constraints directly if that matters. */
+    /* Backstop for volume the checks above can't name (a user's own terms in
+     * the body's volume quantity): linear facets must match the engine's
+     * volume. Curved-element facets miss it by up to ~37% even when closed. */
     bv = (double)get_body_volume(target);
     if (web.modeltype == LINEAR && fabs(V - bv) > 1e-3 * fabs(bv))
         goto done;

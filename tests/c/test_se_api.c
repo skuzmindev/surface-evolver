@@ -522,6 +522,21 @@ static void test_wall_bounded_body_cm(void)
     drain();
     CHECK(se_get_body_cm(0, cm) == -1);
 
+    /* The same walls under curved elements, where the facet volume can't be
+     * compared with the engine's: each got a made-up centre (tankex y 0.208).
+     * catbody is closed by a volconst rather than a content wall. */
+    CHECK(se_run("quadratic") == 0);
+    drain();
+    CHECK(se_get_body_cm(0, cm) == -1);
+    CHECK(se_load(FE_DIR "/tankex.fe") == 0);
+    CHECK(se_run("quadratic") == 0);
+    drain();
+    CHECK(se_get_body_cm(0, cm) == -1);
+    CHECK(se_load(FE_DIR "/catbody.fe") == 0);
+    CHECK(se_run("lagrange 3") == 0);
+    drain();
+    CHECK(se_get_body_cm(0, cm) == -1);
+
     /* A quadratic cube's straight facets miss its volume by ~37%, yet the body
      * is closed: it still gets a centre, (0.5, 0.5, 0.5) by symmetry. */
     CHECK(se_load(FE_DIR "/cube.fe") == 0);
