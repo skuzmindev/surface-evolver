@@ -450,6 +450,84 @@ static void test_edge_wraps(void)
     CHECK(se_get_edge_wraps(NULL, 10) == -1);
 }
 
+/* Distance between two points under phelanc.fe's 2x2x2 period. */
+static double period_dist(const double *a, const double *b)
+{
+    double s = 0;
+    for (int k = 0; k < 3; k++) {
+        double d = fmod(fabs(a[k] - b[k]), 2.0);
+        if (d > 1.0) d = 2.0 - d;
+        s += d * d;
+    }
+    return sqrt(s);
+}
+
+static void test_periodic_body_cm(void)
+{
+    SECTION("se_get_body_cm on a torus");
+
+    /* phelanc.fe's cells are the Voronoi cells of these sites (its header), so
+     * by symmetry each centre of mass sits on one of them, modulo the period,
+     * each site once. Summing wrapped coordinates put 7 of 8 near (1,1,1). */
+    static const double site[8][3] = {
+        {0, 0, 0}, {1, 1, 1}, {0.5, 0, 1}, {1.5, 0, 1},
+        {0, 1, 0.5}, {0, 1, 1.5}, {1, 0.5, 0}, {1, 1.5, 0},
+    };
+    CHECK(se_load(FE_DIR "/phelanc.fe") == 0);
+    drain();
+    CHECK(se_get_body_count() == 8);
+
+    int on_site = 0, used = 0;
+    for (int b = 0; b < 8; b++) {
+        double cm[3];
+        if (se_get_body_cm(b, cm) != 3) continue;
+        for (int s = 0; s < 8; s++)
+            if (period_dist(cm, site[s]) < 5e-3) { on_site++; used |= 1 << s; break; }
+        printf("      body %d: (%.4f, %.4f, %.4f)\n", b + 1, cm[0], cm[1], cm[2]);
+    }
+    CHECK(on_site == 8);
+    CHECK(used == 0xff);
+
+    /* twointor.fe's two Kelvin cells each share facets with their own periodic
+     * copy, so a facet bounds the same body on both sides and the cell has no
+     * one copy to average over: -1, not a made-up centre. */
+    CHECK(se_load(FE_DIR "/twointor.fe") == 0);
+    drain();
+    {
+        double cm[3];
+        CHECK(se_get_body_cm(0, cm) == -1);
+        CHECK(se_get_body_cm(1, cm) == -1);
+    }
+}
+
+static void test_wall_bounded_body_cm(void)
+{
+    SECTION("se_get_body_cm on a body closed by a wall");
+
+    /* tankex.fe's and sphere.fe's liquid is closed partly by a constraint wall
+     * (`content` integrals), not by facets, so the facets alone don't enclose
+     * it: -1, not the centre of a cone from the origin to the free surface.
+     * sphere.fe's surface starts flat through the origin, which used to give
+     * -1 only by accident, so it is evolved first. */
+    double cm[3];
+    CHECK(se_load(FE_DIR "/tankex.fe") == 0);
+    drain();
+    CHECK(se_get_body_cm(0, cm) == -1);
+
+    CHECK(se_load(FE_DIR "/sphere.fe") == 0);
+    CHECK(se_run("g 5; r; g 5; r; g 5") == 0);
+    drain();
+    CHECK(se_get_body_cm(0, cm) == -1);
+
+    /* A quadratic cube's straight facets miss its volume by ~37%, yet the body
+     * is closed: it still gets a centre, (0.5, 0.5, 0.5) by symmetry. */
+    CHECK(se_load(FE_DIR "/cube.fe") == 0);
+    CHECK(se_run("M 2; g 10") == 0);
+    drain();
+    CHECK(se_get_body_cm(0, cm) == 3);
+    CHECK(fabs(cm[0] - 0.5) < 1e-3 && fabs(cm[1] - 0.5) < 1e-3 && fabs(cm[2] - 0.5) < 1e-3);
+}
+
 /* A datafile's `read` section: standalone SE runs it after loading (main()
  * -> exec_commands), and se_load never did, so its setup and procedures were
  * missing (phelanc.fe's `set body target 1`, every file's `gogo`). */
@@ -572,6 +650,8 @@ int main(void)
     test_topo_and_params();   /* mutates the mesh (refine) */
     test_element_colors();
     test_edge_wraps();
+    test_periodic_body_cm();
+    test_wall_bounded_body_cm();
     test_read_section();
     test_sigint();
 

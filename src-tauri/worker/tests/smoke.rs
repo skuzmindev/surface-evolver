@@ -394,3 +394,25 @@ fn geometry_changed_holds_for_colourless_and_periodic_meshes() {
     assert!(msgs[1]["unwrap_source"].is_array(), "phelanc should unwrap: {}", msgs[1]);
     assert_eq!(msgs[2]["geometry_changed"], false, "periodic print: {}", msgs[2]);
 }
+
+/// The body markers the viewer draws: on a torus each cell's centre of mass
+/// must be its own (phelanc.fe's cells are Voronoi cells of the sites in its
+/// header), and inside the periodic box the foam is drawn in. Averaging wrapped
+/// coordinates put 7 of 8 near the box's middle.
+#[test]
+fn periodic_body_centres_sit_on_their_cells_inside_the_box() {
+    if skip() { return }
+    let msgs = drive(&[load(&repo().join("fe/phelanc.fe")), r#"{"cmd":"mesh"}"#.into()]);
+    let sites = [[0., 0., 0.], [1., 1., 1.], [0.5, 0., 1.], [1.5, 0., 1.],
+                 [0., 1., 0.5], [0., 1., 1.5], [1., 0.5, 0.], [1., 1.5, 0.]];
+    let wrapped = |a: f64, b: f64| { let d = (a - b).abs() % 2.0; d.min(2.0 - d) };
+    let mut used = [false; 8];
+    for cm in msgs[1]["body_cms"].as_array().unwrap() {
+        let cm: Vec<f64> = cm.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+        assert!(cm.iter().all(|&x| (-1e-3..=2.0 + 1e-3).contains(&x)), "outside the box: {cm:?}");
+        let s = sites.iter().position(|s| (0..3).all(|k| wrapped(cm[k], s[k]) < 5e-3))
+            .unwrap_or_else(|| panic!("not on any cell's site: {cm:?}"));
+        used[s] = true;
+    }
+    assert!(used.iter().all(|&u| u), "each cell once: {used:?}");
+}

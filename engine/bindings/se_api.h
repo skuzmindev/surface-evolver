@@ -169,8 +169,10 @@ int se_get_lagrange_order(void);
  *   8 edgeswap       9 fix            10 unfix
  * The order is part of the contract — callers index by position. It is
  * mirrored by TOPO_NAMES in the Rust worker's handlers.rs; change both together.
- * These accumulate over the whole session, so read before and after a command
- * and diff to get per-command deltas.
+ * These are NOT running totals: the engine reports each counter at the end of a
+ * command and zeroes it the next time it is used, so a counter holds the count
+ * of the last command that touched it. For one command's counts, prefix it with
+ * `reset_counts; ` and read afterwards; diffing before and after goes wrong.
  * Fills out[0..n-1] where n = min(max_count, SE_TOPO_COUNT); returns n, or -1
  * on bad arguments. Caller must allocate: int out[SE_TOPO_COUNT]. */
 int se_get_topo_counts(int *out, int max_count);
@@ -182,9 +184,14 @@ int se_get_topo_counts(int *out, int max_count);
 int se_get_body_volumes(double *volumes, double *pressures, int max_count);
 
 /* Volume-weighted centre of mass of body at ordinal `body_idx` → out_xyz[0..2]
- * (computed from facet geometry; SOAPFILM + sdim 3). Returns 3, 0 if the
+ * (computed from facet geometry; SOAPFILM + sdim 3). On a torus: the cell's own
+ * centre, inside the periodic cell spanned by the periods. Returns 3, 0 if the
  * surface is not SOAPFILM/sdim-3, or -1 on bad arguments / out-of-range /
- * degenerate. */
+ * degenerate, for a torus cell that touches its own periodic copy (a facet
+ * with the body on both sides, as in twointor.fe), and for a body its facets
+ * don't enclose (closed partly by a constraint wall or a volconst, as in
+ * tankex.fe; linear models only, see se_api.c): neither has a centre
+ * computable from facets. */
 int se_get_body_cm(int body_idx, double *out_xyz);
 
 /* ── element inspector ────────────────────────────────────────────────── */

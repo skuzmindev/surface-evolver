@@ -165,7 +165,7 @@ change, see `git log`.
   invisibly, without touching the mouse (`--features webdriver`); comments
   were trimmed to doc comments that state what and why; stale files went.
 
-## Dec 2026 — Faster mesh fetches
+## Dec 2026 — Faster mesh fetches, two foam fixes
 
 - A mesh reaches the viewer about 40% faster (42k vertices: ~97 → 55 ms;
   163k: ~395 → 233 ms, measured in the app): the worker is built for speed
@@ -173,3 +173,9 @@ change, see `git log`.
   mesh reply to the webview without parsing and re-encoding it, and the mesh
   fetch fingerprints the buffers it already read instead of reading them
   twice. Still JSON; `docs/research/binary-ipc.md` says when binary pays off.
+- Body centre markers on periodic foams sit on their cells: a cell crossing
+  the period boundary averaged coordinates from opposite sides of the domain,
+  so 7 of phelanc.fe's 8 centres landed near the middle of the box. Bodies
+  whose centre can't be computed from their facets (liquid held by a tank
+  wall, as in tankex.fe; a cell touching its own periodic copy) now show no
+  marker instead of a wrong one.
