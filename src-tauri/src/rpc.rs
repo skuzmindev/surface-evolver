@@ -24,7 +24,7 @@ pub struct AppState {
     /// Signalled whenever `restore` leaves `Running`.
     restore_done: Condvar,
     /// Channel to the snapshot thread, started on first use (see `persist`).
-    persist_tx: Mutex<Option<mpsc::Sender<()>>>,
+    persist_tx: Mutex<Option<mpsc::Sender<PathBuf>>>,
 }
 
 /// Progress of the startup restore.
@@ -185,22 +185,24 @@ fn persist_file() -> PathBuf {
 fn persist<R: Runtime>(app: &AppHandle<R>, state: &AppState) {
     let mut guard = lock(&state.persist_tx);
     let tx = guard.get_or_insert_with(|| {
-        let (tx, rx) = mpsc::channel::<()>();
+        let (tx, rx) = mpsc::channel::<PathBuf>();
         let app = app.clone();
         std::thread::spawn(move || {
-            while rx.recv().is_ok() {
-                while rx.try_recv().is_ok() {}
-                snapshot(&app.state());
+            while let Ok(mut file) = rx.recv() {
+                while let Ok(newer) = rx.try_recv() { file = newer; }
+                snapshot(&app.state(), &file);
             }
         });
         tx
     });
-    let _ = tx.send(());
+    // The target is fixed now, not at write time: a late write must not land in
+    // a state dir that changed since (the tests repoint SE_STATE_DIR per test).
+    let _ = tx.send(persist_file());
 }
 
 /// Saves the live session's dump to `last-session.json`. Writes a temp file and
 /// renames it, so a quit mid-write can't truncate the previous snapshot.
-fn snapshot(state: &AppState) {
+fn snapshot(state: &AppState, file: &Path) {
     let Some(session) = lock(&state.session).clone() else { return };
     let Some(sid) = session["session_id"].as_str() else { return };
     let Ok(dump) = state.manager.request(sid, json!({ "cmd": "dump" })) else { return };
@@ -211,10 +213,12 @@ fn snapshot(state: &AppState) {
         "dmp": dump["content"],
         "saved_at": now_iso(),
     });
-    let _ = fs::create_dir_all(state_dir());
-    let tmp = persist_file().with_extension("json.tmp");
+    if let Some(dir) = file.parent() {
+        let _ = fs::create_dir_all(dir);
+    }
+    let tmp = file.with_extension("json.tmp");
     if fs::write(&tmp, saved.to_string()).is_ok() {
-        let _ = fs::rename(&tmp, persist_file());
+        let _ = fs::rename(&tmp, file);
     }
 }
 
