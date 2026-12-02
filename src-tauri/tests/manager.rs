@@ -198,3 +198,80 @@ fn interrupt_reaches_a_command_queued_behind_a_slow_mesh_fetch() {
     assert!(res.expect_err("g reports the abort").contains("2073"));
     mgr.request("s1", json!({ "cmd": "run", "command": "" })).expect("session survives");
 }
+
+// ── reply-line contract, against a scripted stand-in worker ─────────────────
+// These need no libse, so they always run.
+
+const LOADED: &str = r#"{"type":"result","ok":true}"#;
+
+/// A worker that answers each request with the next of `replies`, then idles.
+fn fake_worker(tag: &str, replies: &[&str]) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let mut sh = String::from("#!/bin/sh\n");
+    for r in replies {
+        sh += &format!("read -r _\nprintf '%s\\n' '{r}'\n");
+    }
+    sh += "cat >/dev/null\n";
+    let path = scratch_dir(tag).join("worker.sh");
+    std::fs::write(&path, sh).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+fn load_fake(mgr: &Manager, tag: &str, replies: &[&str]) -> Result<serde_json::Value, String> {
+    mgr.load_session("s1", "x.fe", &fake_worker(tag, replies), &"/dev/null".into())
+}
+
+#[test]
+fn a_reply_that_is_not_json_reaps_the_worker() {
+    let mgr = Manager::default();
+    load_fake(&mgr, "fake-garbage", &[LOADED, "not json"]).expect("load");
+    let err = mgr.request("s1", json!({ "cmd": "mesh" })).unwrap_err();
+    assert!(err.contains("bad JSON"), "got: {err}");
+    assert!(!mgr.has_worker(), "a worker that broke the protocol must not be reused");
+}
+
+#[test]
+fn an_engine_error_comes_back_as_its_message_and_keeps_the_worker() {
+    let mgr = Manager::default();
+    let reply = r#"{"type":"result","ok":false,"se_error":"ERROR 1157: Facet 6"}"#;
+    load_fake(&mgr, "fake-se-error", &[LOADED, reply]).expect("load");
+    let err = mgr.request("s1", json!({ "cmd": "run", "command": "x" })).unwrap_err();
+    assert_eq!(err, "ERROR 1157: Facet 6");
+    assert!(mgr.has_worker());
+}
+
+#[test]
+fn lines_before_the_result_are_skipped() {
+    let mgr = Manager::default();
+    let reply = "\n{\"type\":\"progress\",\"n\":1}\n{\"type\":\"result\",\"ok\":true,\"energy\":2.5}";
+    load_fake(&mgr, "fake-progress", &[LOADED, reply]).expect("load");
+    let r = mgr.request("s1", json!({ "cmd": "run", "command": "g" })).expect("result after progress");
+    assert_eq!(r["energy"], 2.5);
+}
+
+#[test]
+fn a_fatal_line_at_startup_fails_the_load() {
+    let mgr = Manager::default();
+    let err = load_fake(&mgr, "fake-fatal", &[r#"{"type":"fatal","error":"dlopen failed"}"#]).unwrap_err();
+    assert!(err.contains("dlopen failed"), "got: {err}");
+    assert!(!mgr.has_worker());
+}
+
+/// What getMesh forwards to the webview: the worker's reply as it sent it.
+#[test]
+fn request_raw_returns_the_reply_text_unparsed() {
+    let mgr = Manager::default();
+    let reply = r#"{"type":"result","ok":true,"vertices":[[0.1,2.0,3]]}"#;
+    load_fake(&mgr, "fake-raw", &[LOADED, reply]).expect("load");
+    assert_eq!(mgr.request_raw("s1", json!({ "cmd": "mesh" })).unwrap(), reply);
+}
+
+#[test]
+fn request_raw_still_reaps_a_worker_that_sends_garbage() {
+    let mgr = Manager::default();
+    load_fake(&mgr, "fake-raw-garbage", &[LOADED, r#"{"type":"result","ok":true,"#]).expect("load");
+    let err = mgr.request_raw("s1", json!({ "cmd": "mesh" })).unwrap_err();
+    assert!(err.contains("bad JSON"), "got: {err}");
+    assert!(!mgr.has_worker());
+}

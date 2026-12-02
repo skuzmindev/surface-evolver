@@ -4,7 +4,9 @@
 //! one process. `io` serialises request/response I/O; the separate `proc` lets a
 //! load or Stop reach a hung worker without waiting on `io`.
 
+use serde_json::value::RawValue;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -36,9 +38,25 @@ pub fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// A result line, checked to be well-formed JSON, and the error it reports
+/// when its `ok` isn't true.
+struct Reply {
+    line: String,
+    error: Option<String>,
+}
+
+impl Reply {
+    fn ok(self) -> Result<String, String> {
+        match self.error {
+            None => Ok(self.line),
+            Some(e) => Err(e),
+        }
+    }
+}
+
 /// Reads the worker's next result line, skipping blank and progress lines.
 /// EOF means the worker died.
-fn read_result(stdout: &mut BufReader<ChildStdout>) -> Result<Value, String> {
+fn read_result(stdout: &mut BufReader<ChildStdout>) -> Result<Reply, String> {
     loop {
         let mut line = String::new();
         let n = stdout
@@ -48,34 +66,34 @@ fn read_result(stdout: &mut BufReader<ChildStdout>) -> Result<Value, String> {
             return Err("SE engine process crashed — reload the file to continue"
                 .to_string());
         }
-        let line = line.trim();
+        line.truncate(line.trim_end().len());
         if line.is_empty() {
             continue;
         }
-        let msg: Value =
-            serde_json::from_str(line).map_err(|e| format!("SE worker sent bad JSON: {e}"))?;
-        match msg["type"].as_str() {
-            Some("result") => return Ok(msg),
+        // Validates the whole line but builds only its top-level fields, so a
+        // mesh reply can be forwarded as text without a Value tree.
+        let (kind, ok, error) = {
+            let head: HashMap<String, &RawValue> = serde_json::from_str(&line)
+                .map_err(|e| format!("SE worker sent bad JSON: {e}"))?;
+            let text = |k: &str| head.get(k).and_then(|v| serde_json::from_str::<String>(v.get()).ok());
+            (text("type"), head.get("ok").map(|v| v.get()) == Some("true"),
+             text("se_error").or_else(|| text("error")))
+        };
+        match kind.as_deref() {
+            Some("result") => {
+                let error = (!ok).then(|| error.unwrap_or_else(|| "SE worker returned an error".into()));
+                return Ok(Reply { line, error });
+            }
             // dlopen or se_init failed.
             Some("fatal") => {
                 return Err(format!(
                     "SE engine failed to start: {}",
-                    msg["error"].as_str().unwrap_or("unknown error")
+                    error.as_deref().unwrap_or("unknown error")
                 ))
             }
             _ => continue,
         }
     }
-}
-
-fn check_result(msg: &Value) -> Result<(), String> {
-    if msg["ok"].as_bool() == Some(true) {
-        return Ok(());
-    }
-    let text = msg["se_error"].as_str()
-        .or_else(|| msg["error"].as_str())
-        .unwrap_or("SE worker returned an error");
-    Err(text.to_string())
 }
 
 impl Manager {
@@ -162,9 +180,8 @@ impl Manager {
         let w = io.as_mut().unwrap();
         let result = (|| {
             send(&mut w.stdin, &json!({ "cmd": "load", "path": fe_path }))?;
-            let msg = read_result(&mut w.stdout)?;
-            check_result(&msg)?;
-            Ok(msg)
+            let line = read_result(&mut w.stdout)?.ok()?;
+            serde_json::from_str(&line).map_err(|e| e.to_string())
         })();
         if result.is_err() {
             *io = None;
@@ -175,6 +192,13 @@ impl Manager {
 
     /// Sends `req` to the worker serving `session_id` and returns its result.
     pub fn request(&self, session_id: &str, req: Value) -> Result<Value, String> {
+        let line = self.request_raw(session_id, req)?;
+        serde_json::from_str(&line).map_err(|e| e.to_string())
+    }
+
+    /// `request`, returning the result as the JSON text the worker sent, for
+    /// replies too large to parse only to re-encode (the mesh).
+    pub fn request_raw(&self, session_id: &str, req: Value) -> Result<String, String> {
         // Counted before waiting for `io`, so a queued request never looks idle.
         self.pending.fetch_add(1, Ordering::SeqCst);
         struct Done<'a>(&'a AtomicUsize);
@@ -192,10 +216,7 @@ impl Manager {
         }
         send(&mut w.stdin, &req)?;
         match read_result(&mut w.stdout) {
-            Ok(msg) => {
-                check_result(&msg)?;
-                Ok(msg)
-            }
+            Ok(reply) => reply.ok(),
             Err(e) => {
                 // Reap on any read error, not just EOF, or a live worker holds
                 // libse until the next load.

@@ -92,7 +92,7 @@ jobs:
           cmake -B build -DCMAKE_BUILD_TYPE=Release -DSE_HEADLESS=ON -DBUILD_TESTS=OFF
           cmake --build build --parallel 4
 
-      # The binary the app ships: panic = "abort", LTO, opt-level "z". Both test
+      # The binary the app ships: panic = "abort", LTO, opt-level 3. Both test
       # steps below drive it through SE_WORKER_PATH, not the dev-profile build.
       - name: Build the release worker
         working-directory: src-tauri/worker

@@ -42,7 +42,17 @@ impl TestApp {
 
     fn call(&self, method: &str, params: Value) -> Result<Value, String> {
         let handle = self.app.handle().clone();
-        tauri::async_runtime::block_on(rpc::rpc(handle, method.to_string(), params))
+        call_rpc(handle, method, params)
+    }
+}
+
+/// Runs the `rpc` command and decodes its reply as the webview would.
+fn call_rpc(handle: tauri::AppHandle<MockRuntime>, method: &str, params: Value) -> Result<Value, String> {
+    use tauri::ipc::{InvokeResponseBody, IpcResponse};
+    let reply = tauri::async_runtime::block_on(rpc::rpc(handle, method.to_string(), params))?;
+    match reply.body().expect("reply body") {
+        InvokeResponseBody::Json(text) => Ok(serde_json::from_str(&text).expect("rpc replies are valid JSON")),
+        InvokeResponseBody::Raw(_) => panic!("rpc replies are JSON"),
     }
 }
 
@@ -162,7 +172,7 @@ fn get_restore_resumes_from_a_persisted_snapshot() {
             let (h, gate) = (handle2.clone(), gate.clone());
             std::thread::spawn(move || {
                 gate.wait();
-                tauri::async_runtime::block_on(rpc::rpc(h, "getRestore".into(), Value::Null))
+                call_rpc(h, "getRestore", Value::Null)
             })
         })
         .collect();
@@ -173,14 +183,14 @@ fn get_restore_resumes_from_a_persisted_snapshot() {
     assert!(restored["session_id"].is_string());
 
     // A later call returns the same session, not a second restore.
-    let restored2 = tauri::async_runtime::block_on(rpc::rpc(handle2.clone(), "getRestore".into(), Value::Null))
+    let restored2 = call_rpc(handle2.clone(), "getRestore", Value::Null)
         .expect("getRestore (memoized)");
     assert_eq!(restored2, restored);
 
     // Once another file is open the restored session is dead and must not come back.
-    tauri::async_runtime::block_on(rpc::rpc(handle2.clone(), "createSession".into(), json!({ "fe_file": "sphere.fe" })))
+    call_rpc(handle2.clone(), "createSession", json!({ "fe_file": "sphere.fe" }))
         .expect("createSession after restore");
-    let after = tauri::async_runtime::block_on(rpc::rpc(handle2, "getRestore".into(), Value::Null))
+    let after = call_rpc(handle2, "getRestore", Value::Null)
         .expect("getRestore (after a new load)");
     assert!(after.is_null(), "getRestore returned a replaced session: {after}");
 }
@@ -262,8 +272,7 @@ fn cancel_interrupts_a_running_command_and_keeps_the_session() {
     let handle = t.app.handle().clone();
     let (sid2, (tx, rx)) = (sid.clone(), std::sync::mpsc::channel());
     std::thread::spawn(move || {
-        let r = tauri::async_runtime::block_on(rpc::rpc(handle, "runCommand".into(),
-            json!({ "sessionId": sid2, "command": "g 200000" })));
+        let r = call_rpc(handle, "runCommand", json!({ "sessionId": sid2, "command": "g 200000" }));
         let _ = tx.send(r);
     });
     std::thread::sleep(std::time::Duration::from_millis(800));

@@ -15,8 +15,8 @@ description = "Surface Evolver worker sidecar — owns one libse instance, speak
 #     whole-artifact settings. Sharing a workspace would therefore force
 #     panic="abort" onto the Tauri app (a panicking RPC would kill the whole
 #     application instead of returning Err, and src-tauri's mutex poison
-#     recovery would become dead code), or strip lto/opt-level="z" from this
-#     binary and inflate it well past 345 KB.
+#     recovery would become dead code), or strip lto from this binary and
+#     inflate it.
 #
 # The bare [workspace] table below is what keeps that true: it stops Cargo
 # walking up to a parent workspace. Nothing above declares one today, so it is
@@ -38,7 +38,9 @@ serde_json = { version = "1", features = ["preserve_order"] }
 
 [profile.release]
 strip = true
-opt-level = "z"
+# Speed over size: "z" made a 42k-vertex mesh reply ~18 ms slower for 64 KB
+# less binary (docs/research/binary-ipc.md).
+opt-level = 3
 lto = true
 codegen-units = 1
 panic = "abort"

@@ -35,7 +35,7 @@ Everything below is what the **desktop app** adds. The original engine's full co
 
 - **Core engine**: C — Ken Brakke's Surface Evolver (115 `.c`/`.h` files, flat upstream layout), built headless as a shared library
 - **C API**: `engine/bindings/se_api.{h,c}` — a 29-function anti-corruption facade that captures the engine's output streams
-- **Worker sidecar**: Rust — 345 KB binary, `libloading` (`dlopen`) + `serde_json`
+- **Worker sidecar**: Rust — 409 KB binary, `libloading` (`dlopen`) + `serde_json`
 - **Backend**: Rust — Tauri v2, single `rpc(method, params)` command over 14 methods
 - **Frontend**: React + Vite, Zustand, Three.js / @react-three/fiber, Tailwind + daisyUI
 - **Build**: CMake (engine), Cargo (app + sidecar), Bun (frontend), Tauri bundler; GitHub Actions matrix for macOS / Linux on pinned runner images

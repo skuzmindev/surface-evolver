@@ -54,6 +54,18 @@ fn cstr(buf: &[u8]) -> String {
     String::from_utf8_lossy(&buf[..end]).into_owned()
 }
 
+/// FNV-1a over the engine's raw buffers: vertex positions, facets, facet
+/// colours, edges, edge colours, in that order.
+fn hash_buffers(v: &[f64], f: &[i32], fc: &[i32], e: &[i32], ec: &[i32]) -> u64 {
+    fn fold(h: &mut u64, bytes: &[u8]) {
+        for b in bytes { *h ^= *b as u64; *h = h.wrapping_mul(0x0100_0000_01b3); }
+    }
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for x in v { fold(&mut h, &x.to_bits().to_le_bytes()); }
+    for x in f.iter().chain(fc).chain(e).chain(ec) { fold(&mut h, &x.to_le_bytes()); }
+    h
+}
+
 impl Worker {
     /// Drains captured stdout. A full buffer means the rest was dropped, and the
     /// API can't say how much, so the text says it was truncated.
@@ -102,31 +114,24 @@ impl Worker {
     /// than sending the mesh. Energy alone wouldn't do: `set facet color` changes
     /// the picture but not the energy.
     fn geometry_hash(&self) -> u64 {
-        fn fold(h: &mut u64, bytes: &[u8]) {
-            for b in bytes { *h ^= *b as u64; *h = h.wrapping_mul(0x0100_0000_01b3); }
-        }
-        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
         unsafe {
             let nv = (self.se.get_vertex_count)().max(0);
             let mut v = vec![0f64; nv as usize * 3];
             if nv > 0 { (self.se.get_vertices)(v.as_mut_ptr(), nv); }
-            for x in &v { fold(&mut h, &x.to_bits().to_le_bytes()); }
-
             let nf = (self.se.get_facet_count)().max(0);
-            let mut f = vec![0i32; nf as usize * 4];   // 3 indices, then a colour
+            let (mut f, mut fc) = (vec![0i32; nf as usize * 3], vec![0i32; nf as usize]);
             if nf > 0 {
                 (self.se.get_facets)(f.as_mut_ptr(), nf);
-                (self.se.get_facet_colors)(f[nf as usize * 3..].as_mut_ptr(), std::ptr::null_mut(), nf);
+                (self.se.get_facet_colors)(fc.as_mut_ptr(), std::ptr::null_mut(), nf);
             }
             let ne = (self.se.get_edge_count)().max(0);
-            let mut e = vec![0i32; ne as usize * 3];   // 2 indices, then a colour
+            let (mut e, mut ec) = (vec![0i32; ne as usize * 2], vec![0i32; ne as usize]);
             if ne > 0 {
                 (self.se.get_edges)(e.as_mut_ptr(), ne);
-                (self.se.get_edge_colors)(e[ne as usize * 2..].as_mut_ptr(), ne);
+                (self.se.get_edge_colors)(ec.as_mut_ptr(), ne);
             }
-            for x in f.iter().chain(e.iter()) { fold(&mut h, &x.to_le_bytes()); }
+            hash_buffers(&v, &f, &fc, &e, &ec)
         }
-        h
     }
 
     /// Whether what the viewer draws differs from the mesh last sent.
@@ -225,7 +230,6 @@ impl Worker {
     /// colours when asked.
     pub fn mesh(&mut self, req: &Value) -> Value {
         let want_colors = req["colors"].as_bool().unwrap_or(false);
-        self.last_mesh_hash = Some(self.geometry_hash());
 
         // se_get_vertices always writes stride 3, whatever sdim: don't size by sdim.
         let vcount = unsafe { (self.se.get_vertex_count)() };
@@ -246,8 +250,15 @@ impl Worker {
         let fcount = unsafe { (self.se.get_facet_count)() };
         let mut facets: Vec<Value> = Vec::new();
         let mut unwrap_source: Vec<usize> = Vec::new();
+        let mut fbuf = vec![0i32; fcount.max(0) as usize * 3];
+        // Read even when not sent: the fingerprint covers colours.
+        let mut fcolors = vec![0i32; fcount.max(0) as usize];
+        let mut fcn = 0;
         if fcount > 0 {
-            let mut fbuf = vec![0i32; fcount as usize * 3];
+            let mut back = vec![0i32; fcount as usize];
+            fcn = unsafe {
+                (self.se.get_facet_colors)(fcolors.as_mut_ptr(), back.as_mut_ptr(), fcount)
+            }.clamp(0, fcount) as usize;
             let fn_ = unsafe { (self.se.get_facets)(fbuf.as_mut_ptr(), fcount) }.clamp(0, fcount);
             // Periodic surfaces: a facet crossing the cell would span the domain.
             // A corner whose unwrapped position differs from its vertex becomes an
@@ -283,8 +294,12 @@ impl Worker {
         };
         let mut wrapped_hidden = 0usize;
         let mut edges: Vec<Value> = Vec::new();
+        let mut ebuf = vec![0i32; ecount.max(0) as usize * 2];
+        let mut ecolors = vec![0i32; ecount.max(0) as usize];
+        let mut ecn = 0;
         if ecount > 0 {
-            let mut ebuf = vec![0i32; ecount as usize * 2];
+            ecn = unsafe { (self.se.get_edge_colors)(ecolors.as_mut_ptr(), ecount) }
+                .clamp(0, ecount) as usize;
             let en = unsafe { (self.se.get_edges)(ebuf.as_mut_ptr(), ecount) }.clamp(0, ecount);
             for i in 0..en.max(0) as usize {
                 if wn > 0 && wraps[i] != 0 {
@@ -294,6 +309,8 @@ impl Worker {
                 edges.push(json!([ebuf[i * 2], ebuf[i * 2 + 1]]));
             }
         }
+        // The engine's buffers as read, before unwrapping: what geometry_hash sees.
+        self.last_mesh_hash = Some(hash_buffers(&vbuf, &fbuf, &fcolors, &ebuf, &ecolors));
 
         // Volumes and pressures keyed by 1-based body number, in body order
         // (serde_json's preserve_order keeps "9" before "10"); body_cms is a 0-based
@@ -328,27 +345,12 @@ impl Worker {
 
         // Colour keys are absent unless requested, not null.
         if want_colors {
-            let mut facet_colors: Vec<i32> = Vec::new();
-            let mut edge_colors: Vec<i32> = Vec::new();
-            if fcount > 0 {
-                let mut front = vec![0i32; fcount as usize];
-                let mut back = vec![0i32; fcount as usize];
-                let cn = unsafe {
-                    (self.se.get_facet_colors)(front.as_mut_ptr(), back.as_mut_ptr(), fcount)
-                };
-                facet_colors.extend_from_slice(&front[..cn.clamp(0, fcount) as usize]);
-            }
-            if ecount > 0 {
-                let mut ec = vec![0i32; ecount as usize];
-                let cn = unsafe { (self.se.get_edge_colors)(ec.as_mut_ptr(), ecount) };
-                // Same skip as `edges`, so the two stay aligned.
-                for i in 0..cn.clamp(0, ecount) as usize {
-                    if wn > 0 && wraps[i] != 0 {
-                        continue;
-                    }
-                    edge_colors.push(ec[i]);
-                }
-            }
+            let facet_colors = &fcolors[..fcn];
+            // Same skip as `edges`, so the two stay aligned.
+            let edge_colors: Vec<i32> = (0..ecn)
+                .filter(|&i| !(wn > 0 && wraps[i] != 0))
+                .map(|i| ecolors[i])
+                .collect();
             out.insert("facet_colors".into(), json!(facet_colors));
             out.insert("edge_colors".into(), json!(edge_colors));
         }

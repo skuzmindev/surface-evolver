@@ -368,3 +368,29 @@ fn replies_say_whether_the_drawn_geometry_changed() {
     assert_eq!(msgs[5]["geometry_changed"], true, "colour: {}", msgs[5]);
     assert_eq!(msgs[7]["geometry_changed"], true, "refine: {}", msgs[7]);
 }
+
+/// The fingerprint covers colours even when `mesh` wasn't asked to send them,
+/// and the engine's facets, not the ones rewritten to periodic duplicates.
+#[test]
+fn geometry_changed_holds_for_colourless_and_periodic_meshes() {
+    if skip() { return }
+    let msgs = drive(&[
+        cube(),
+        r#"{"cmd":"mesh"}"#.into(),
+        r#"{"cmd":"run","command":"print total_energy"}"#.into(),
+        r#"{"cmd":"run","command":"set edge[1] color red"}"#.into(),
+        r#"{"cmd":"mesh"}"#.into(),
+        r#"{"cmd":"run","command":"set facet[1] color red"}"#.into(),
+    ]);
+    assert_eq!(msgs[2]["geometry_changed"], false, "print: {}", msgs[2]);
+    assert_eq!(msgs[3]["geometry_changed"], true, "edge colour: {}", msgs[3]);
+    assert_eq!(msgs[5]["geometry_changed"], true, "facet colour: {}", msgs[5]);
+
+    let msgs = drive(&[
+        load(&repo().join("fe/phelanc.fe")),
+        r#"{"cmd":"mesh","colors":true}"#.into(),
+        r#"{"cmd":"run","command":"print total_energy"}"#.into(),
+    ]);
+    assert!(msgs[1]["unwrap_source"].is_array(), "phelanc should unwrap: {}", msgs[1]);
+    assert_eq!(msgs[2]["geometry_changed"], false, "periodic print: {}", msgs[2]);
+}

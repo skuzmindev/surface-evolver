@@ -229,7 +229,7 @@ standalone. Two reasons, the second decisive:
   carry `opt-level`/`codegen-units`/`strip` but **not `lto` or `panic`**. A
   shared workspace would force `panic = "abort"` onto the Tauri app — a
   panicking RPC would kill the whole application instead of returning `Err`, and
-  `worker.rs`'s mutex-poison recovery would become dead code. The 345 KB sidecar
+  `worker.rs`'s mutex-poison recovery would become dead code. The 409 KB sidecar
   depends on exactly those settings.
 
 The worker must **never** depend on `tauri`. Its only deps are `libloading` and

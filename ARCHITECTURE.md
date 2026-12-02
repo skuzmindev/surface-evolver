@@ -405,19 +405,20 @@ By design (any gap here is a missing button, not missing capability — see
 From the 2026-08-09 architecture audit; unchanged by the September 2026
 test-suite work, which added coverage without touching any of these:
 
-- **The mesh travels as JSON.** Measured on `cube.fe` with colours: 4 refines
-  = 6,144 facets ≈ 0.3 MB; 6 refines = 98,304 facets ≈ 6 MB. A full `getMesh`
-  round trip (worker → app → webview) takes about 7 ms and 111 ms respectively
-  in a release build; most of the larger one is JSON encoding and parsing.
-  Binary transport (`tauri::ipc::Response`) could save roughly 80 ms at that
-  size, not yet worth rewriting the protocol and `MeshData` for.
+- **The mesh travels as JSON.** The app forwards the worker's mesh reply to
+  the webview as text (`Manager::request_raw`), checking it without building a
+  `Value` tree. A full `getMesh` in the webview takes about 55 ms at 42k
+  vertices (phelanc.fe, 4 refines, ≈ 5 MB) and 230 ms at 163k (5 refines,
+  ≈ 22 MB) in a release build, most of it still JSON encoding and parsing. A
+  binary frame would bring that to about 23 and 94 ms; see
+  `docs/research/binary-ipc.md` for when it becomes worth doing.
 - **No incremental refetch.** A command refetches the mesh only when what the
   viewer draws changed (`geometry_changed`), but then refetches all of it,
   though `g N` only moves vertex positions.
 - **No typed contract at any seam.** `rpc.rs` takes and returns
-  `serde_json::Value` throughout; the frontend's payload types are unchecked
-  assertions on `invoke<T>`. Drift has already shipped once (a worker field
-  with no matching frontend type).
+  `serde_json::Value` (or, for the mesh, the worker's JSON text); the
+  frontend's payload types are unchecked assertions on `invoke<T>`. Drift
+  has already shipped once (a worker field with no matching frontend type).
 - **No render discipline in the store.** All 7 call sites (`App.tsx`,
   `FileBrowserModal`, `FilePane`, `CliPane`, `EditorPane`, `ViewerPane`,
   `useMesh`) destructure the entire Zustand store with zero selectors — any
@@ -438,7 +439,7 @@ test-suite work, which added coverage without touching any of these:
   nobody has re-verified it on a Linux runner.
 - `panic = "abort"` in the worker means a genuine bug kills the sidecar
   (session lost, last snapshot recoverable) instead of returning a clean
-  error — an accepted trade-off for the 345 KB release profile.
+  error — an accepted trade-off for the 409 KB release profile.
 - `se_get_edge_colors`, `se_get_facet_coords` and `se_get_constraint_name` have
   no dedicated C-level test; the first two are exercised only through the
   worker's smoke tests.

@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Condvar, Mutex};
+use tauri::ipc::Response;
 use tauri::{AppHandle, Manager as TauriManager, Runtime, State};
 use tauri_plugin_opener::OpenerExt;
 
@@ -259,10 +260,15 @@ fn is_live(state: &AppState, s: &Value) -> bool {
 /// The single Tauri command. Runs on a blocking thread: a `g N` can keep the
 /// worker busy for minutes.
 #[tauri::command]
-pub async fn rpc<R: Runtime>(app: AppHandle<R>, method: String, params: Value) -> Result<Value, String> {
+pub async fn rpc<R: Runtime>(app: AppHandle<R>, method: String, params: Value) -> Result<Response, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let result = dispatch(&app, &method, params);
-        result.map_err(|e| end_session_if_worker_gone(&app.state(), e))
+        // The mesh is the one large reply: it goes out as the worker's JSON text,
+        // not parsed into a Value only for Tauri to re-encode it.
+        let result = match method.as_str() {
+            "getMesh" => get_mesh(&app.state(), &params),
+            _ => dispatch(&app, &method, params).map(|v| v.to_string()),
+        };
+        result.map(Response::new).map_err(|e| end_session_if_worker_gone(&app.state(), e))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -288,6 +294,16 @@ fn end_session_if_worker_gone(state: &AppState, err: String) -> String {
         Some(_) => format!("{SESSION_ENDED} {err}"),
         None => err,
     }
+}
+
+/// The viewer's mesh, as the worker's reply text.
+fn get_mesh(state: &AppState, params: &Value) -> Result<String, String> {
+    let (sid, _) = get_session(state, params)?;
+    let mut req = json!({ "cmd": "mesh" });
+    if params["colors"].as_bool() == Some(true) {
+        req["colors"] = json!(true);
+    }
+    state.manager.request_raw(&sid, req)
 }
 
 /// Routes one RPC call to its handler.
@@ -408,15 +424,6 @@ fn dispatch<R: Runtime>(app: &AppHandle<R>, method: &str, params: Value) -> Resu
             update_session(&state, &sid, &result);
             persist(app, &state);
             Ok(result)
-        }
-
-        "getMesh" => {
-            let (sid, _) = get_session(&state, &params)?;
-            let mut req = json!({ "cmd": "mesh" });
-            if params["colors"].as_bool() == Some(true) {
-                req["colors"] = json!(true);
-            }
-            state.manager.request(&sid, req)
         }
 
         "vertexInfo" => {
