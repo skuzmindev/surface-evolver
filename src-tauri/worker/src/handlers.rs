@@ -403,17 +403,18 @@ impl Worker {
             other => return json!({ "ok": false, "error": format!("unknown topology op: {other}") }),
         };
 
-        let c0 = self.topo_counts();
         let e0 = self.element_counts();
         let energy_start = unsafe { (self.se.get_energy)() };
 
-        let ret = unsafe { (self.se.run)(cstring(&cmd).as_ptr()) };
+        // The engine's counters hold the last command's count, not a running
+        // total, so zero them first and read them afterwards rather than diffing.
+        let ret = unsafe { (self.se.run)(cstring(&format!("reset_counts; {cmd}")).as_ptr()) };
         if ret != 0 {
             let msg = self.se_error("topology op failed");
             return json!({ "ok": false, "se_error": msg });
         }
 
-        let c1 = self.topo_counts();
+        let c = self.topo_counts();
         let e1 = self.element_counts();
 
         // Element deltas first, then the named counters in TOPO_NAMES order.
@@ -425,8 +426,7 @@ impl Worker {
             if a != b { counts.insert(name.into(), json!(b - a)); }
         }
         for i in 0..TOPO_COUNT as usize {
-            let d = c1[i] - c0[i];
-            if d != 0 { counts.insert(TOPO_NAMES[i].into(), json!(d)); }
+            if c[i] != 0 { counts.insert(TOPO_NAMES[i].into(), json!(c[i])); }
         }
 
         let output = self.command_output();

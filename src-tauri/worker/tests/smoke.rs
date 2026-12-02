@@ -395,6 +395,28 @@ fn geometry_changed_holds_for_colourless_and_periodic_meshes() {
     assert_eq!(msgs[2]["geometry_changed"], false, "periodic print: {}", msgs[2]);
 }
 
+/// A topology reply counts what that op did. The engine's counters hold the
+/// last command's count, not a running total, so diffing against the op before
+/// reported an 18-edge equiangulation after a 20-edge one as -2.
+#[test]
+fn topo_counts_report_each_op_not_the_change_since_the_last() {
+    if skip() { return }
+    let msgs = drive(&[
+        cube(),
+        r#"{"cmd":"run","command":"refine edge where id < 4; refine edge where id < 4; refine edge where id < 4; r"}"#.into(),
+        r#"{"cmd":"topo","op":"equi"}"#.into(),
+        r#"{"cmd":"topo","op":"equi"}"#.into(),
+    ]);
+    for m in &msgs[2..] {
+        let output = m["output"].as_str().unwrap();
+        let printed: i64 = output.split("equiangulation:").nth(1)
+            .and_then(|s| s.split_whitespace().next()).and_then(|n| n.parse().ok())
+            .unwrap_or_else(|| panic!("no equiangulation count printed: {output}"));
+        assert!(printed > 0, "the fixture must switch edges: {output}");
+        assert_eq!(m["counts"]["equi"].as_i64().unwrap_or(0), printed, "{m}");
+    }
+}
+
 /// The body markers the viewer draws: on a torus each cell's centre of mass
 /// must be its own (phelanc.fe's cells are Voronoi cells of the sites in its
 /// header), and inside the periodic box the foam is drawn in. Averaging wrapped
