@@ -58,8 +58,7 @@ change, see `git log`.
 
 - Fixed a session-restore race, broken state after a failed load, and
   persistence blocking the command path.
-- Audited the foam/cellular models against the professor's use case, with
-  measured findings.
+- Audited the foam/cellular models, with measured findings.
 - Ported the worker sidecar from bun:ffi to Rust: 58 MB down to 345 KB. Added
   an FFI signature guard and smoke tests, and fixed a build step that would
   have broken on Windows.

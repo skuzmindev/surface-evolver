@@ -48,7 +48,7 @@ PATH — do **not** add it as an npm dependency (see *Landmine 10*).
 
 ```bash
 # C API tests (needs built libse)
-ctest --test-dir cmake-build-release --output-on-failure          # 98 checks
+ctest --test-dir cmake-build-release --output-on-failure          # 114 checks
 
 # Worker sidecar: FFI-signature guard, stdin/stdout smoke tests, and a fixture
 # test that loads every bundled .fe file and checks it meshes (automates the
@@ -56,16 +56,16 @@ ctest --test-dir cmake-build-release --output-on-failure          # 98 checks
 # guard skips.
 # All commands below run from the repo root. Use libse.so on Linux.
 export SE_LIB_PATH=$PWD/cmake-build-release/libse.dylib
-(cd src-tauri/worker && cargo test)                                 # 18 tests
+(cd src-tauri/worker && cargo test)                                 # 21 tests
 # SE_WORKER_PATH=<path to se-worker> points both Rust suites at a specific
 # binary; CI uses it to test the shipped release build (panic = "abort", LTO).
 
 # Rust app. `cargo check` is the fast gate; `cargo test` additionally runs
 # rpc.rs's own unit tests plus src-tauri/tests/{dispatch,manager}.rs, which
-# drive a real se-worker/libse through the app layer (33 tests total) — set
+# drive a real se-worker/libse through the app layer (39 tests total) — set
 # SE_LIB_PATH and either build the worker first or set SE_WORKER_PATH, or
 # those two integration-test binaries skip themselves rather than fail.
-(cd src-tauri && cargo check && cargo test)                         # 33 tests
+(cd src-tauri && cargo check && cargo test)                         # 39 tests
 
 # Frontend: ESLint (typescript-eslint + the two classic react-hooks rules;
 # warnings fail), type-check, then a real Vitest suite (jsdom + Testing

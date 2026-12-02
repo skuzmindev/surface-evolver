@@ -272,16 +272,16 @@ Closed the last untested layer (September 2026) after an audit found
 ```mermaid
 flowchart TB
     subgraph C["C facade"]
-        CT["tests/c/test_se_api.c<br/>98 checks"]
+        CT["tests/c/test_se_api.c<br/>114 checks"]
     end
     subgraph Worker["se-worker crate"]
         WF["ffi_signatures.rs — 1 test<br/>se_api.h ⇄ ffi.rs agree"]
-        WS["smoke.rs — 16 tests<br/>drive the built binary over stdin"]
+        WS["smoke.rs — 19 tests<br/>drive the built binary over stdin"]
         WX["fixtures.rs — 1 test<br/>all 20 bundled .fe load + mesh"]
     end
     subgraph App["Tauri app crate"]
         AU["rpc.rs + menu.rs unit tests — 11<br/>pure helpers: sanitize, session bookkeeping"]
-        AI["tests/{dispatch,manager}.rs — 22<br/>real worker + real libse"]
+        AI["tests/{dispatch,manager}.rs — 28<br/>real worker + real libse"]
     end
     subgraph FE["Frontend"]
         FT["ESLint + Vitest + Testing Library<br/>78 tests / 12 files"]
