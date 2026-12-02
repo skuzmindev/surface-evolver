@@ -41,6 +41,9 @@ static int g_failed = 0;
 #ifndef FE_DIR
 #  define FE_DIR "fe"
 #endif
+#ifndef FIXTURES
+#  define FIXTURES "tests/c/fixtures"
+#endif
 #define FE_CUBE FE_DIR "/cube.fe"
 
 static void drain(void)
@@ -528,6 +531,33 @@ static void test_wall_bounded_body_cm(void)
     CHECK(fabs(cm[0] - 0.5) < 1e-3 && fabs(cm[1] - 0.5) < 1e-3 && fabs(cm[2] - 0.5) < 1e-3);
 }
 
+static void test_unplaceable_body_cm(void)
+{
+    SECTION("se_get_body_cm on a torus body with no single placement");
+
+    /* A cell holding a bubble stored one period away: averaging the pieces where
+     * they are stored put body 1's x at 0.1153 and 1.0153 (true 0.0992 and
+     * 0.9992), and the volume check can't see it. The bubble alone is fine. */
+    double cm[3];
+    CHECK(se_load(FIXTURES "/torus_bubble_crossing.fe") == 0);
+    drain();
+    CHECK(se_get_body_cm(0, cm) == -1);
+    CHECK(se_get_body_cm(1, cm) == 3 && fabs(cm[0] - 0.2) < 1e-9);
+
+    CHECK(se_load(FIXTURES "/torus_bubble_inside.fe") == 0);
+    drain();
+    CHECK(se_get_body_cm(0, cm) == -1);
+    CHECK(se_get_body_cm(1, cm) == 3 && fabs(cm[0] - 1.1) < 1e-9);
+
+    /* Slabs wrap round the torus into themselves and have no centre. Quadratic
+     * skips the volume check, and both got the made-up (0.569, 0.299, 0.584). */
+    CHECK(se_load(FIXTURES "/torus_slab.fe") == 0);
+    CHECK(se_run("quadratic") == 0);
+    drain();
+    CHECK(se_get_body_cm(0, cm) == -1);
+    CHECK(se_get_body_cm(1, cm) == -1);
+}
+
 /* A datafile's `read` section: standalone SE runs it after loading (main()
  * -> exec_commands), and se_load never did, so its setup and procedures were
  * missing (phelanc.fe's `set body target 1`, every file's `gogo`). */
@@ -652,6 +682,7 @@ int main(void)
     test_edge_wraps();
     test_periodic_body_cm();
     test_wall_bounded_body_cm();
+    test_unplaceable_body_cm();
     test_read_section();
     test_sigint();
 

@@ -815,7 +815,10 @@ int se_get_topo_counts(int *out, int max_count)
  * composing edge wraps round each facet (se_get_facet_coords' walk, across the
  * whole body). Facet i has corner ordinals vo[3i..3i+2], and ew[3i+k] is the
  * wrap of its edge from corner k to corner k+1. Caller frees; NULL on
- * allocation failure. */
+ * allocation failure, or when no such placement exists: the walk missed a
+ * corner (a surface in pieces, e.g. a cell with a bubble inside, whose pieces
+ * may be stored in different copies) or an edge disagrees with the shifts it
+ * joins (a body that wraps round the torus into itself, e.g. a slab). */
 static WRAPTYPE *body_vertex_wraps(const int *vo, const WRAPTYPE *ew, int nf)
 {
     size_t nv = (size_t)web.skel[VERTEX].max_ord + 1;
@@ -848,6 +851,13 @@ static WRAPTYPE *body_vertex_wraps(const int *vo, const WRAPTYPE *ew, int nf)
                 }
             }
         }
+        for (i = 0; i < nf * 3 && wrap; i++) {
+            int to = i - i % 3 + (i % 3 + 1) % 3;
+            if (!placed[vo[i]] || wrap[vo[to]] != (*sym_compose)(wrap[vo[i]], ew[i])) {
+                free(wrap);
+                wrap = NULL;
+            }
+        }
     } else {
         free(wrap);
         wrap = NULL;
@@ -874,7 +884,8 @@ static WRAPTYPE *body_vertex_wraps(const int *vo, const WRAPTYPE *ew, int nf)
  * SOAPFILM + sdim 3 only.  Fills out_xyz[0..2]; returns 3, 0 if the surface is
  * not SOAPFILM/sdim-3 (not applicable, not an error), or -1 on bad arguments /
  * out-of-range / degenerate (near-zero volume) / a cell touching its own
- * periodic copy / a body its facets don't enclose.
+ * periodic copy / on a torus, a body in pieces or wrapping into itself / a body
+ * its facets don't enclose.
  */
 int se_get_body_cm(int body_idx, double *out_xyz)
 {
@@ -883,7 +894,7 @@ int se_get_body_cm(int body_idx, double *out_xyz)
     vertex_id *vid;
     WRAPTYPE *ew;
     double *sgn;
-    int *vo, n = 0, nf = 0, nf_all, i, k, crosses = 0;
+    int *vo, n = 0, nf = 0, nf_all, i, k;
     double V = 0.0, M[3] = {0, 0, 0};
     WRAPTYPE *wrap = NULL;
 
@@ -927,14 +938,13 @@ int se_get_body_cm(int body_idx, double *out_xyz)
             vid[nf * 3 + k] = get_fe_tailv(fe);
             vo[nf * 3 + k]  = ordinal(vid[nf * 3 + k]);
             ew[nf * 3 + k]  = web.symmetry_flag ? get_fe_wrap(fe) : 0;
-            if (ew[nf * 3 + k]) crosses = 1;
         }
         sgn[nf++] = front ? 1.0 : -1.0;
     }
     /* Raw coordinates of a cell that crosses the period boundary come from
-     * opposite sides of the domain, and their average lands mid-cell. A cell
-     * none of whose edges wraps is already in one copy and needs no walk. */
-    if (crosses && !(wrap = body_vertex_wraps(vo, ew, nf))) {
+     * opposite sides of the domain, and their average lands mid-cell. Walked
+     * even when no edge wraps: a body in pieces can store each in another copy. */
+    if (web.symmetry_flag && !(wrap = body_vertex_wraps(vo, ew, nf))) {
         free(vid); free(vo); free(ew); free(sgn);
         return -1;
     }

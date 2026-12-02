@@ -19,6 +19,7 @@ target_link_libraries(test_se_api PRIVATE se m Threads::Threads)
 # regardless of where ctest is invoked from.
 target_compile_definitions(test_se_api PRIVATE
     FE_DIR="${CMAKE_SOURCE_DIR}/fe"
+    FIXTURES="${CMAKE_SOURCE_DIR}/tests/c/fixtures"   # test-only datafiles, not bundled
 )
 
 add_test(

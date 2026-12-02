@@ -188,7 +188,9 @@ int se_get_body_volumes(double *volumes, double *pressures, int max_count);
  * centre, inside the periodic cell spanned by the periods. Returns 3, 0 if the
  * surface is not SOAPFILM/sdim-3, or -1 on bad arguments / out-of-range /
  * degenerate, for a torus cell that touches its own periodic copy (a facet
- * with the body on both sides, as in twointor.fe), and for a body its facets
+ * with the body on both sides, as in twointor.fe), for a torus body that is in
+ * pieces (a cell holding a bubble) or wraps round into itself (a slab), whose
+ * stored coordinates give no single copy to average, and for a body its facets
  * don't enclose (closed partly by a constraint wall or a volconst, as in
  * tankex.fe; linear models only, see se_api.c): neither has a centre
  * computable from facets. */

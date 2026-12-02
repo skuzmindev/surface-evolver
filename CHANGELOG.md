@@ -176,8 +176,9 @@ change, see `git log`.
   the period boundary averaged coordinates from opposite sides of the domain,
   so 7 of phelanc.fe's 8 centres landed near the middle of the box. Bodies
   whose centre can't be computed from their facets (liquid held by a tank
-  wall, as in tankex.fe; a cell touching its own periodic copy) now show no
-  marker instead of a wrong one.
+  wall, as in tankex.fe; a cell touching its own periodic copy; a cell
+  holding a bubble, or a slab wrapping round the box) now show no marker
+  instead of a wrong one.
 - Run-menu topology operations report what they did: the engine's counters
   hold the last command's count, not a running total, so a second
   equiangulation of 18 edges after one of 20 was reported as -2.
