@@ -23,6 +23,8 @@ Build the binary frame when real meshes pass about 100k vertices.
 
 **Outcome (2026-12-01): steps 1 and 2 of the plan are done.** In-app `getMesh`, measured before and after on the same machine (two rounds each): 42k vertices 100 / 94 → 54 / 55 ms, 49k vertices 113 / 108 → 57 / 59 ms, 163k vertices 387 / 403 → 229 / 238 ms. That's about 40% faster, in line with the estimate. Step 3 (the binary frame) is still open.
 
+**Re-measured after the body-centre fixes (2026-12-01),** release apps of `main` and the branch, same method, two alternating rounds: 42k 93 / 94 → 59 / 60 ms, 49k 107 / 108 → 59 / 58 ms, 163k 390 / 387 → 245 / 243 ms (36–46% faster). The periodic cases gave back 5–15 ms to the walk that places each periodic cell in one copy before averaging its centre (about 14 ms of body-centre time at 163k); the non-periodic cube is unchanged.
+
 ## 1. Where the time goes
 
 Each fetch is one full `getMesh` on the current code path (`rpc.rs:409-416` → `Manager::request`, `worker.rs:177-207` → `handlers.rs:226-362` → `main.rs:53-60` → back through Tauri → `invoke`, `ui/src/api/client.ts:12`).

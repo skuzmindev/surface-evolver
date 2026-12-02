@@ -166,8 +166,8 @@ change, see `git log`.
 
 ## Dec 2026 — Faster mesh fetches, two foam fixes
 
-- A mesh reaches the viewer about 40% faster (42k vertices: ~97 → 55 ms;
-  163k: ~395 → 233 ms, measured in the app): the worker is built for speed
+- A mesh reaches the viewer 36–46% faster (42k vertices: ~94 → 60 ms;
+  49k: ~108 → 59 ms; 163k: ~388 → 244 ms, measured in the release app): the worker is built for speed
   rather than size (409 KB instead of 345 KB), the app passes the worker's
   mesh reply to the webview without parsing and re-encoding it, and the mesh
   fetch fingerprints the buffers it already read instead of reading them

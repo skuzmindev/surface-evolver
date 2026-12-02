@@ -407,8 +407,8 @@ test-suite work, which added coverage without touching any of these:
 
 - **The mesh travels as JSON.** The app forwards the worker's mesh reply to
   the webview as text (`Manager::request_raw`), checking it without building a
-  `Value` tree. A full `getMesh` in the webview takes about 55 ms at 42k
-  vertices (phelanc.fe, 4 refines, ≈ 5 MB) and 230 ms at 163k (5 refines,
+  `Value` tree. A full `getMesh` in the webview takes about 60 ms at 42k
+  vertices (phelanc.fe, 4 refines, ≈ 5 MB) and 245 ms at 163k (5 refines,
   ≈ 22 MB) in a release build, most of it still JSON encoding and parsing. A
   binary frame would bring that to about 23 and 94 ms; see
   `docs/research/binary-ipc.md` for when it becomes worth doing.
