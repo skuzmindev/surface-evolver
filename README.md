@@ -1,8 +1,8 @@
 # Surface Evolver Desktop [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
 
-A native desktop app for macOS and Linux that wraps Ken Brakke's [Surface Evolver](https://facstaff.susqu.edu/brakke/evolver/evolver.html) — a 190,000-line C engine for minimizing the energy of constrained surfaces — in one window: a datafile editor, a command line, and a live WebGL viewer. It exists because the original ships as a terminal program with an X11 graphics window, which is a hard sell in 2026 for the researchers who depend on it.
+A desktop app for macOS and Linux that wraps Ken Brakke's [Surface Evolver](https://facstaff.susqu.edu/brakke/evolver/evolver.html) — a 190,000-line C engine for minimizing the energy of constrained surfaces — in one window: a datafile editor, a command line, and a live WebGL viewer. It exists because the original ships as a terminal program with an X11 graphics window, which is a hard sell in 2026 for the researchers who depend on it.
 
-**[Live Demo / Downloads](https://surface-evolver.vercel.app)**
+**[Live Demo / Downloads](https://skuzmindev.github.io/surface-evolver-landing/)**
 
 ---
 
